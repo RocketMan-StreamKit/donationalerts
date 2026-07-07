@@ -64,11 +64,9 @@ export const DonationAlertsApi = new (class {
     } catch {
       return { ok: false as const, message: fallback };
     }
+    const detail = (body as { detail?: unknown }).detail;
     const errorMessage =
-      body.error ||
-      (typeof (body as { detail?: unknown }).detail === 'string'
-        ? (body as { detail: string }).detail
-        : undefined);
+      body.error || (typeof detail === 'string' ? detail : undefined);
     if (errorMessage) {
       return { ok: false as const, message: errorMessage };
     }
@@ -184,10 +182,68 @@ export const DonationAlertsApi = new (class {
       return false;
     }
     const shouldRefresh = !expiresAt || Date.now() >= expiresAt - 60_000;
-    if (shouldRefresh && this.refreshToken) {
-      return this.refreshAccessToken();
+    if (!shouldRefresh) {
+      return true;
     }
-    return true;
+    if (!this.refreshToken?.trim()) {
+      console.warn(
+        'DonationAlerts access token expired and refresh token is missing'
+      );
+      return false;
+    }
+    return this.refreshAccessToken();
+  }
+
+  private async fetchUserOAuth(): Promise<DonationAlertsUser | null> {
+    if (!this.accessToken) {
+      return null;
+    }
+
+    const response = await network.request.get(`${API_BASE}/user/oauth`, {
+      Authorization: `Bearer ${this.accessToken}`,
+    });
+    const parsed = this.parseBody<{
+      data?: {
+        id?: number;
+        code?: string;
+        name?: string;
+        avatar?: string;
+        socket_connection_token?: string;
+      };
+    }>(response, 'Failed to load DonationAlerts user profile');
+
+    if (!parsed.ok) {
+      const snippet = response?.trim().slice(0, 200) || '(empty response)';
+      console.error(
+        'DonationAlerts user profile request failed:',
+        parsed.message,
+        snippet
+      );
+      return null;
+    }
+
+    const data = parsed.body.data;
+    if (typeof data?.id !== 'number' || !data.socket_connection_token?.trim()) {
+      console.error(
+        'DonationAlerts user profile response is missing required fields'
+      );
+      return null;
+    }
+
+    const user: DonationAlertsUser = {
+      id: data.id,
+      code: data.code || String(data.id),
+      name: data.name || data.code || String(data.id),
+      avatar: data.avatar,
+      socket_connection_token: data.socket_connection_token.trim(),
+    };
+
+    this.userOAuthCache = {
+      user,
+      expiresAt: Date.now() + 30_000,
+    };
+
+    return user;
   }
 
   async getUserOAuth(force = false): Promise<DonationAlertsUser | null> {
@@ -204,45 +260,13 @@ export const DonationAlertsApi = new (class {
     }
 
     try {
-      const response = await network.request.get(`${API_BASE}/user/oauth`, {
-        Authorization: `Bearer ${this.accessToken}`,
-      });
-      const parsed = this.parseBody<{
-        data?: {
-          id?: number;
-          code?: string;
-          name?: string;
-          avatar?: string;
-          socket_connection_token?: string;
-        };
-      }>(response, 'Failed to load DonationAlerts user profile');
-
-      if (!parsed.ok) {
-        console.error(parsed.message);
-        return null;
+      let user = await this.fetchUserOAuth();
+      if (!user && this.refreshToken?.trim()) {
+        const refreshed = await this.refreshAccessToken();
+        if (refreshed) {
+          user = await this.fetchUserOAuth();
+        }
       }
-
-      const data = parsed.body.data;
-      if (
-        typeof data?.id !== 'number' ||
-        !data.socket_connection_token?.trim()
-      ) {
-        return null;
-      }
-
-      const user: DonationAlertsUser = {
-        id: data.id,
-        code: data.code || String(data.id),
-        name: data.name || data.code || String(data.id),
-        avatar: data.avatar,
-        socket_connection_token: data.socket_connection_token.trim(),
-      };
-
-      this.userOAuthCache = {
-        user,
-        expiresAt: Date.now() + 30_000,
-      };
-
       return user;
     } catch (error) {
       console.error('Failed to load DonationAlerts user profile:', error);
