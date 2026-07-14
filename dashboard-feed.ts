@@ -49,14 +49,14 @@ const buildMessage = (payload: DonationAlertPayload) => {
 };
 
 export const pushDonation = async (payload: DonationAlertPayload) => {
-  const donorName =
-    payload.username?.trim() || payload.name?.trim() || 'Anonymous';
+  const isAnonymous = !payload.username?.trim();
+  const donorName = isAnonymous ? '' : payload.username!.trim();
   const currency = payload.currency?.trim() || 'USD';
   const amount = payload.amount;
   const message = buildMessage(payload);
 
   const profile = {
-    id: userId(donorName),
+    id: userId(donorName || 'anonymous'),
     name: donorName,
     avatar: '',
     platform: PLATFORM,
@@ -67,7 +67,7 @@ export const pushDonation = async (payload: DonationAlertPayload) => {
       id: `donationalerts:donation:${payload.id}`,
       type: 'donation',
       platform: PLATFORM,
-      from: profile.id,
+      ...(isAnonymous ? {} : { from: profile.id }),
       amount: [amount, currency],
       message: message || undefined,
     },
