@@ -6,13 +6,26 @@ import {
 } from './constants';
 import { buildLogoutLabel, formatAccountLabel, logoutFallback } from './locale';
 import { mergeDonationAlertsParams } from './params';
+import { STATUS_REASONS } from './status-reason';
 import {
   startDonationAlertsTracking,
   stopDonationAlertsTracking,
 } from './tracking';
 
-const clearDonationAlertsAuth = () => {
-  stopDonationAlertsTracking();
+/** True after a failed authorization, so the follow-up config regeneration keeps the error reason. */
+let keepAuthErrorStatus = false;
+
+/**
+ * Clears saved credentials after a failed authorization and shows the reason in the status bar.
+ * @param reason Localized reason shown in the status hover.
+ * @example await clearDonationAlertsAuth(STATUS_REASONS.authExpired);
+ */
+const clearDonationAlertsAuth = (
+  reason: (typeof STATUS_REASONS)[keyof typeof STATUS_REASONS]
+) => {
+  stopDonationAlertsTracking({ keepStatus: true });
+  status.Update({ current: 'error', message: reason });
+  keepAuthErrorStatus = true;
   return mergeDonationAlertsParams({
     access_token: '',
     refresh_token: '',
@@ -45,13 +58,13 @@ export const RegenerateConfig = () => {
     if (DonationAlertsApi.accessToken) {
       const ok = await DonationAlertsApi.ensureAccessToken(token_expires_at);
       if (!ok) {
-        await clearDonationAlertsAuth();
+        await clearDonationAlertsAuth(STATUS_REASONS.authExpired);
         return;
       }
 
       const user = await DonationAlertsApi.getUserOAuth(true);
       if (!user) {
-        await clearDonationAlertsAuth();
+        await clearDonationAlertsAuth(STATUS_REASONS.profileFailed);
         return;
       }
 
@@ -63,7 +76,8 @@ export const RegenerateConfig = () => {
 
       void startDonationAlertsTracking(user);
     } else {
-      stopDonationAlertsTracking();
+      stopDonationAlertsTracking({ keepStatus: keepAuthErrorStatus });
+      keepAuthErrorStatus = false;
     }
 
     const fields: Parameters<typeof GenerateConfig>[0] = [];

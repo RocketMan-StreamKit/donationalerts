@@ -1,6 +1,9 @@
 import { DonationAlertsApi } from './api';
 import { CENTRIFUGO_WS_URL } from './constants';
 import { pushDonation, type DonationAlertPayload } from './dashboard-feed';
+import { STATUS_REASONS } from './status-reason';
+
+type StatusReason = (typeof STATUS_REASONS)[keyof typeof STATUS_REASONS];
 
 type WsConnection = Awaited<ReturnType<(typeof network.websocket)['connect']>>;
 
@@ -130,7 +133,7 @@ export class DonationAlertsCentrifugoClient {
     try {
       const user = await DonationAlertsApi.getUserOAuth(true);
       if (!user?.socket_connection_token) {
-        this.scheduleReconnect();
+        this.scheduleReconnect(STATUS_REASONS.profileFailed);
         return;
       }
 
@@ -148,7 +151,7 @@ export class DonationAlertsCentrifugoClient {
       });
       ws.On('close', () => {
         if (!this.destroyed && this.connection === ws) {
-          this.scheduleReconnect();
+          this.scheduleReconnect(STATUS_REASONS.connectFailed);
         }
       });
       ws.On('error', (error: Error) => {
@@ -166,7 +169,7 @@ export class DonationAlertsCentrifugoClient {
         'DonationAlerts Centrifugo connect failed:',
         formatError(error)
       );
-      this.scheduleReconnect();
+      this.scheduleReconnect(STATUS_REASONS.connectFailed);
     }
   }
 
@@ -186,7 +189,7 @@ export class DonationAlertsCentrifugoClient {
           'DonationAlerts Centrifugo auth failed:',
           frame.error?.message || 'missing client id'
         );
-        this.scheduleReconnect();
+        this.scheduleReconnect(STATUS_REASONS.socketRejected);
         return;
       }
 
@@ -221,7 +224,11 @@ export class DonationAlertsCentrifugoClient {
           'DonationAlerts channel subscribe failed:',
           frame.error.message || 'unknown error'
         );
-        this.scheduleReconnect();
+        this.scheduleReconnect(STATUS_REASONS.socketRejected);
+        return;
+      }
+      if (frame.id === 2) {
+        status.Update({ current: 'online' });
       }
       return;
     }
@@ -247,9 +254,18 @@ export class DonationAlertsCentrifugoClient {
     await pushDonation(donation);
   }
 
-  private scheduleReconnect() {
+  /**
+   * Schedules a reconnect and shows the failure reason in the status bar hover.
+   * @param reason Localized reason without secrets, e.g. `STATUS_REASONS.connectFailed`.
+   * @example this.scheduleReconnect(STATUS_REASONS.connectFailed);
+   */
+  private scheduleReconnect(reason?: StatusReason) {
     if (this.destroyed || this.reconnectTimer) {
       return;
+    }
+
+    if (reason) {
+      status.Update({ current: 'error', message: reason });
     }
 
     this.destroyConnection(this.connection);

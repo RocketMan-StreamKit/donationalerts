@@ -1,6 +1,7 @@
 import { DonationAlertsApi, type DonationAlertsUser } from './api';
 import { DonationAlertsCentrifugoClient } from './centrifugo-client';
 import { notifyConnectionStatus } from './status-notify';
+import { STATUS_REASONS } from './status-reason';
 
 let starting = false;
 let refreshTimer: ReturnType<typeof setInterval> | null = null;
@@ -15,7 +16,7 @@ export const startDonationAlertsTracking = async (user: DonationAlertsUser) => {
 
   starting = true;
   stopDonationAlertsTracking();
-  status.Update({ current: 'connecting' });
+  status.Update({ current: 'connecting', message: undefined });
 
   try {
     centrifugoClient = new DonationAlertsCentrifugoClient(user.id);
@@ -35,10 +36,7 @@ export const startDonationAlertsTracking = async (user: DonationAlertsUser) => {
       }, REFRESH_CHECK_INTERVAL_MS);
     }
 
-    status.Update({
-      current: 'online',
-      message: { en: 'DonationAlerts' },
-    });
+    status.Update({ current: 'online', message: undefined });
     notifyConnectionStatus('online');
 
     console.log(
@@ -46,15 +44,24 @@ export const startDonationAlertsTracking = async (user: DonationAlertsUser) => {
     );
   } catch (error) {
     console.error('DonationAlerts tracking failed to start:', error);
-    status.Update({ current: 'error' });
     notifyConnectionStatus('error');
-    stopDonationAlertsTracking({ notify: false });
+    stopDonationAlertsTracking({ notify: false, keepStatus: true });
+    status.Update({ current: 'error', message: STATUS_REASONS.connectFailed });
   } finally {
     starting = false;
   }
 };
 
-export const stopDonationAlertsTracking = (options?: { notify?: boolean }) => {
+/**
+ * Stops DonationAlerts tracking and resets the connection.
+ * @param options.notify Set `false` to skip the "disconnected" notification.
+ * @param options.keepStatus Set `true` to keep the status already set by the caller (e.g. error with a reason).
+ * @example stopDonationAlertsTracking({ notify: false, keepStatus: true });
+ */
+export const stopDonationAlertsTracking = (options?: {
+  notify?: boolean;
+  keepStatus?: boolean;
+}) => {
   centrifugoClient?.stop();
   centrifugoClient = null;
   DonationAlertsApi.clearUserOAuthCache();
@@ -62,7 +69,9 @@ export const stopDonationAlertsTracking = (options?: { notify?: boolean }) => {
     clearInterval(refreshTimer);
     refreshTimer = null;
   }
-  status.Update({ current: 'offline' });
+  if (!options?.keepStatus) {
+    status.Update({ current: 'offline', message: undefined });
+  }
   if (options?.notify !== false) {
     notifyConnectionStatus('offline');
   }
