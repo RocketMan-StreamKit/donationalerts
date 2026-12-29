@@ -76,7 +76,13 @@ export const RegenerateConfig = () => {
 
       void startDonationAlertsTracking(user);
     } else {
-      stopDonationAlertsTracking({ keepStatus: keepAuthErrorStatus });
+      stopDonationAlertsTracking({ keepStatus: true });
+      if (!keepAuthErrorStatus) {
+        status.Update({
+          current: 'offline',
+          message: STATUS_REASONS.notAuthorized,
+        });
+      }
       keepAuthErrorStatus = false;
     }
 

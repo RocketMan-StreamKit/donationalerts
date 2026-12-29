@@ -27,4 +27,10 @@ export const STATUS_REASONS = {
     ru: 'DonationAlerts отклонил подключение. Переавторизуйтесь в настройках аддона',
     uk: 'DonationAlerts відхилив підключення. Авторизуйтесь знову в налаштуваннях аддона',
   },
+  /** No saved authorization. */
+  notAuthorized: {
+    en: 'Not authorized. Log in in the addon settings',
+    ru: 'Не авторизован. Войдите в настройках аддона',
+    uk: 'Не авторизовано. Увійдіть у налаштуваннях аддона',
+  },
 } as const;
